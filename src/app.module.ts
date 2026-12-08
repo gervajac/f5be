@@ -3,10 +3,13 @@ import { PlayersModule } from './players/players.module';
 import { MatchesModule } from './matches/matches.module';
 import { LeagueModule } from './league/league.module';
 import { MongooseModule } from '@nestjs/mongoose';
+import { getMongoUri } from './config';
 
 @Module({
   imports: [
-    MongooseModule.forRoot('mongodb+srv://gervajac:Gervajacob123@f5cluster.qvbv6qx.mongodb.net'),
+    MongooseModule.forRootAsync({
+      useFactory: () => ({ uri: getMongoUri() }),
+    }),
     PlayersModule,
     MatchesModule,
     LeagueModule,

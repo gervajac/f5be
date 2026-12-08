@@ -15,7 +15,7 @@ export class Players extends Document {
   @Prop({ required: true })
   fullname: string;
 
-  @Prop({ required: false })
+  @Prop({ required: false, select: false })
   password: string;
 
   @Prop({ default: false })

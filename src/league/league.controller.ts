@@ -1,34 +1,24 @@
-import { Controller, Get, Post, Body, Req, Param, HttpException, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, UseGuards } from '@nestjs/common';
 import { LeagueService } from './league.service';
+import { AdminGuard } from '../auth/admin.guard';
 
 @Controller('league')
 export class LeagueController {
     constructor(private leagueService: LeagueService) {}
 
     @Get()
-    async getLeagues(@Req() request) {
-        try {
-            return await this.leagueService.getLeagues();
-        } catch (error) {
-            throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
-        }
+    async getLeagues() {
+        return this.leagueService.getLeagues();
     }
 
     @Get(':leagueName/:shortBy')
     async getOneLeague(@Param('leagueName') leagueName: string, @Param('shortBy') shortBy: string) {
-        try {
-            return await this.leagueService.getOneLeague(leagueName, shortBy);
-        } catch (error) {
-            throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
-        }
+        return this.leagueService.getOneLeague(leagueName, shortBy);
     }
 
     @Post()
-    async postLeague(@Body() league) {
-        try {
-            return await this.leagueService.postLeague(league);
-        } catch (error) {
-            throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
-        }
+    @UseGuards(AdminGuard)
+    async postLeague(@Body() league: any) {
+        return this.leagueService.postLeague(league);
     }
 }

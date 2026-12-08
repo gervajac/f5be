@@ -1,14 +1,20 @@
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { Logger } from '@nestjs/common';
+import { getCorsOrigins, getJwtSecret } from './config';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  getJwtSecret(); // falla al arrancar si falta o es débil
+
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
 
   app.enableCors({
-    allowedHeaders: '*',
-    origin: '*',
-    credentials: true,
+    origin: getCorsOrigins(),
+    methods: ['GET', 'POST', 'PATCH'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
   });
 
   const port = process.env.PORT || 3002;
@@ -20,4 +26,5 @@ async function bootstrap() {
 
 bootstrap().catch(err => {
   Logger.error('Error during application bootstrap', err);
+  process.exit(1);
 });
