@@ -4,6 +4,7 @@ import { MatchesModule } from './matches/matches.module';
 import { LeagueModule } from './league/league.module';
 import { MongooseModule } from '@nestjs/mongoose';
 import { getMongoUri } from './config';
+import { V2Module } from './v2/v2.module';
 
 @Module({
   imports: [
@@ -13,6 +14,7 @@ import { getMongoUri } from './config';
     PlayersModule,
     MatchesModule,
     LeagueModule,
+    V2Module,
   ],
   controllers: [],
   providers: [],
