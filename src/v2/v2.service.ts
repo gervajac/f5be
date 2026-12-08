@@ -54,7 +54,7 @@ function toMatchDto(match: any) {
 }
 
 function toPlayerDto(player: any) {
-  return { _id: String(player._id), fullname: player.fullname, image: player.image || null };
+  return { _id: String(player._id), fullname: player.fullname, image: player.image || null, person: player.person || null };
 }
 
 @Injectable()
@@ -84,7 +84,7 @@ export class V2Service {
     if (!league) throw new NotFoundException('Liga no encontrada');
 
     const [players, matches] = await Promise.all([
-      this.playersModel.find({ _id: { $in: league.players || [] } }).select('fullname image').lean().exec(),
+      this.playersModel.find({ _id: { $in: league.players || [] } }).select('fullname image person').lean().exec(),
       this.matchesModel.find({ _id: { $in: league.matches || [] } }).lean().exec(),
     ]);
     // Orden cronológico; a igual fecha, por orden de carga.
@@ -238,6 +238,90 @@ export class V2Service {
 
     await this.leagueModel.updateOne({ _id: league._id }, { $pull: { players: player._id } }).exec();
     return { removed: true };
+  }
+
+  // Todos los jugadores con las ligas donde figuran: sirve para vincular a la misma persona entre ligas.
+  async listPlayers() {
+    const [players, leagues] = await Promise.all([
+      this.playersModel.find().select('fullname image person').lean().exec(),
+      this.leagueModel.find().select('name players').lean().exec(),
+    ]);
+    const leaguesOf = new Map<string, { _id: string; name: string }[]>();
+    for (const league of leagues as any[]) {
+      for (const playerId of league.players || []) {
+        const key = String(playerId);
+        if (!leaguesOf.has(key)) leaguesOf.set(key, []);
+        leaguesOf.get(key).push({ _id: String(league._id), name: league.name });
+      }
+    }
+    return players
+      .filter((p: any) => leaguesOf.has(String(p._id)))
+      .map((p: any) => ({ ...toPlayerDto(p), leagues: leaguesOf.get(String(p._id)) }))
+      .sort((a, b) => a.fullname.localeCompare(b.fullname, 'es'));
+  }
+
+  // Marca a varios jugadores como la misma persona. Si alguno ya estaba en un grupo, los grupos se unen.
+  async linkPlayers(body: any) {
+    const raw = body?.ids;
+    if (!Array.isArray(raw) || raw.length < 2 || raw.length > 10) {
+      throw new BadRequestException('Campo inválido: ids');
+    }
+    const ids = [...new Set(raw.map((id) => requireObjectId(id, 'ids')))];
+    if (ids.length < 2) throw new BadRequestException('Elegí dos jugadores distintos');
+    const players = await this.playersModel.find({ _id: { $in: ids } }).select('person').lean().exec();
+    if (players.length !== ids.length) throw new NotFoundException('Jugador no encontrado');
+
+    const groups = [...new Set(players.map((p: any) => p.person).filter(Boolean))];
+    const person = groups[0] || String(players[0]._id);
+    await this.playersModel.updateMany(
+      { $or: [{ _id: { $in: ids } }, ...(groups.length ? [{ person: { $in: groups } }] : [])] },
+      { $set: { person } },
+    ).exec();
+    return { person };
+  }
+
+  async unlinkPlayer(id: string) {
+    const player = await this.playersModel.findById(requireObjectId(id, 'id')).exec();
+    if (!player) throw new NotFoundException('Jugador no encontrado');
+    if (!player.person) return { unlinked: false };
+    const person = player.person;
+    await this.playersModel.updateOne({ _id: player._id }, { $unset: { person: 1 } }).exec();
+    // Un grupo de uno solo no es un grupo.
+    const rest = await this.playersModel.find({ person }).select('_id').lean().exec();
+    if (rest.length === 1) {
+      await this.playersModel.updateOne({ _id: rest[0]._id }, { $unset: { person: 1 } }).exec();
+    }
+    return { unlinked: true };
+  }
+
+  // Trayectoria de una persona: sus partidos en cada liga, con el nombre que usa en cada una.
+  async getCareer(id: string) {
+    const player: any = await this.playersModel.findById(requireObjectId(id, 'id')).select('fullname image person').lean().exec();
+    if (!player) throw new NotFoundException('Jugador no encontrado');
+    const members: any[] = player.person
+      ? await this.playersModel.find({ person: player.person }).select('fullname image person').lean().exec()
+      : [player];
+    const leagues: any[] = await this.leagueModel.find({ players: { $in: members.map((m) => m._id) } }).sort({ createdAt: 1 }).lean().exec();
+
+    const entries = [];
+    for (const league of leagues) {
+      const inLeague = new Set((league.players || []).map(String));
+      for (const member of members.filter((m) => inLeague.has(String(m._id)))) {
+        const matches = await this.matchesModel
+          .find({ _id: { $in: league.matches || [] }, $or: [{ team1: member.fullname }, { team2: member.fullname }] })
+          .lean()
+          .exec();
+        matches.sort((a: any, b: any) =>
+          new Date(a.date).getTime() - new Date(b.date).getTime()
+          || new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
+        entries.push({
+          league: { _id: String(league._id), name: league.name },
+          player: toPlayerDto(member),
+          matches: matches.map(toMatchDto),
+        });
+      }
+    }
+    return { entries };
   }
 
   private findLeague(id: string) {

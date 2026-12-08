@@ -24,6 +24,10 @@ export class Players extends Document {
   @Prop({ type: Date, default: Date.now })
   createdAt: Date;
 
+  // Misma persona cargada con otro nombre en otra liga: los jugadores con igual `person` suman estadísticas juntos.
+  @Prop({ required: false })
+  person: string;
+
   @Prop({ type: [{ type: Types.ObjectId, ref: 'League' }] })
   leagues: League[];
 

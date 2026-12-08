@@ -35,6 +35,28 @@ export class V2Controller {
     return this.service.removePlayer(id, playerId);
   }
 
+  @Get('players')
+  listPlayers() {
+    return this.service.listPlayers();
+  }
+
+  @Get('players/:id/career')
+  getCareer(@Param('id') id: string) {
+    return this.service.getCareer(id);
+  }
+
+  @Post('players/link')
+  @UseGuards(AdminGuard)
+  linkPlayers(@Body() body: any) {
+    return this.service.linkPlayers(body);
+  }
+
+  @Delete('players/:id/link')
+  @UseGuards(AdminGuard)
+  unlinkPlayer(@Param('id') id: string) {
+    return this.service.unlinkPlayer(id);
+  }
+
   @Patch('players/:id')
   @UseGuards(AdminGuard)
   updatePlayer(@Param('id') id: string, @Body() body: any) {

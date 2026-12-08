@@ -65,7 +65,7 @@ describe('F5 API v2 (e2e)', () => {
 
   it('lista ligas y lee los partidos históricos en formato nuevo', async () => {
     const leagues = (await http().get('/v2/leagues').expect(200)).body;
-    expect(leagues).toHaveLength(1);
+    expect(leagues.length).toBeGreaterThanOrEqual(1);
     expect(leagues[0]).toMatchObject({ name: 'FutbolLunes', matchCount: 1, playerCount: 10 });
 
     const data = await getLeague();
@@ -165,6 +165,53 @@ describe('F5 API v2 (e2e)', () => {
     const noPhoto = (await http().patch(`/v2/players/${playerIds.A}`).set(auth()).send({ image: '' }).expect(200)).body;
     expect(noPhoto.image).toBeNull();
     await http().patch(`/v2/players/${playerIds.A}`).set(auth()).send({ image: 'javascript:alert(1)' }).expect(400);
+  });
+
+  it('vincula a la misma persona entre ligas y suma su trayectoria', async () => {
+    const other = (await http().post('/league').set(auth())
+      .send({ name: 'FutbolMiercoles', days: 'miercoles', stadium: 'Cancha', hour: '21:00' }).expect(201)).body.league._id;
+    const ids: Record<string, string> = {};
+    for (const fullname of ['Alfa Dos', 'K', 'L', 'M']) {
+      ids[fullname] = (await http().post(`/v2/leagues/${other}/players`).set(auth()).send({ fullname }).expect(201)).body._id;
+    }
+    await http().post('/v2/matches').set(auth())
+      .send({ leagueId: other, date: '2025-03-05', team1: ['Alfa Dos', 'K'], team2: ['L', 'M'], result: 'team1' }).expect(201);
+
+    await http().post('/v2/players/link').send({ ids: [playerIds.A, ids['Alfa Dos']] }).expect(401);
+    await http().post('/v2/players/link').set(auth()).send({ ids: [playerIds.A] }).expect(400);
+    await http().post('/v2/players/link').set(auth()).send({ ids: [playerIds.A, playerIds.A] }).expect(400);
+    await http().post('/v2/players/link').set(auth()).send({ ids: [playerIds.A, ids['Alfa Dos']] }).expect(201);
+
+    // sin vincular: solo su liga
+    const solo = (await http().get(`/v2/players/${playerIds.B}/career`).expect(200)).body;
+    expect(solo.entries).toHaveLength(1);
+
+    // vinculado: se ve desde cualquiera de los dos, con el nombre de cada liga
+    for (const id of [playerIds.A, ids['Alfa Dos']]) {
+      const career = (await http().get(`/v2/players/${id}/career`).expect(200)).body;
+      expect(career.entries.map((e: any) => [e.league.name, e.player.fullname, e.matches.length])).toEqual([
+        ['FutbolLunes', 'Alfa', 2],
+        ['FutbolMiercoles', 'Alfa Dos', 1],
+      ]);
+    }
+    const data = await getLeague();
+    expect(data.players.find((p: any) => p._id === playerIds.A).person).toBeTruthy();
+    expect(data.players.find((p: any) => p._id === playerIds.B).person).toBeNull();
+
+    const all = (await http().get('/v2/players').expect(200)).body;
+    expect(all.find((p: any) => p.fullname === 'Alfa Dos').leagues.map((l: any) => l.name)).toEqual(['FutbolMiercoles']);
+    expect(JSON.stringify(all)).not.toContain('password');
+
+    // sumar un tercero une los grupos; separar a uno deja a los otros dos vinculados
+    await http().post('/v2/players/link').set(auth()).send({ ids: [ids.K, ids['Alfa Dos']] }).expect(201);
+    expect((await http().get(`/v2/players/${ids.K}/career`).expect(200)).body.entries).toHaveLength(3);
+    await http().delete(`/v2/players/${ids.K}/link`).expect(401);
+    await http().delete(`/v2/players/${ids.K}/link`).set(auth()).expect(200);
+    expect((await http().get(`/v2/players/${playerIds.A}/career`).expect(200)).body.entries).toHaveLength(2);
+    await http().delete(`/v2/players/${playerIds.A}/link`).set(auth()).expect(200);
+    expect((await http().get(`/v2/players/${ids['Alfa Dos']}/career`).expect(200)).body.entries).toHaveLength(1);
+    const after = (await http().get('/v2/players').expect(200)).body;
+    expect(after.every((p: any) => p.person === null)).toBe(true);
   });
 
   it('edita los datos de la liga', async () => {
