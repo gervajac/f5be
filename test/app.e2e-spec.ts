@@ -29,6 +29,8 @@ describe('F5 API (e2e)', () => {
     const mongoose = await import('mongoose');
     const conn = await mongoose.createConnection(process.env.MONGODB_URI).asPromise();
     await conn.collection('players').insertOne({ fullname: 'ViejoAdmin', password: 'plana-123', admin: true, leagues: [] });
+    // ADMIN_USER ya existe con otra clave y sin ser admin: al arrancar se recupera el acceso
+    await conn.collection('players').insertOne({ fullname: ADMIN.fullname, password: 'clave-olvidada', admin: false, leagues: [] });
     await conn.close();
     const { AppModule } = await import('../src/app.module');
     const moduleFixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -74,6 +76,8 @@ describe('F5 API (e2e)', () => {
     token = res.body.token;
     const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64').toString());
     expect(payload.admin).toBe(true);
+    expect(payload.exp - payload.iat).toBe(60 * 24 * 60 * 60);
+    await http().post('/players/login').send({ ...ADMIN, password: 'clave-olvidada' }).expect(401);
   });
 
   it('contraseñas viejas en texto plano se migran a hash y siguen sirviendo', async () => {

@@ -39,7 +39,8 @@ export class PlayersService implements OnModuleInit {
         }
     }
 
-    // Crea el admin inicial a partir de ADMIN_USER / ADMIN_PASSWORD si todavía no existe.
+    // ADMIN_USER / ADMIN_PASSWORD: crea ese admin si no existe; si existe, le pone esa clave y lo hace admin.
+    // Sirve para recuperar el acceso desde el panel del hosting cuando se olvida la contraseña.
     private async seedAdmin() {
         const fullname = process.env.ADMIN_USER;
         const password = process.env.ADMIN_PASSWORD;
@@ -48,8 +49,15 @@ export class PlayersService implements OnModuleInit {
             this.logger.warn('ADMIN_PASSWORD tiene menos de 10 caracteres: no se crea el admin inicial');
             return;
         }
-        const existing = await this.playersModel.findOne({ fullname }).exec();
-        if (existing) return;
+        const existing = await this.playersModel.findOne({ fullname }).select('+password').exec();
+        if (existing) {
+            if (existing.admin === true && existing.password && verifyPassword(password, existing.password)) return;
+            existing.password = hashPassword(password);
+            existing.admin = true;
+            await existing.save();
+            this.logger.log(`Clave de admin actualizada desde ADMIN_PASSWORD: ${fullname}`);
+            return;
+        }
         await new this.playersModel({ fullname, password: hashPassword(password), admin: true }).save();
         this.logger.log(`Admin inicial creado: ${fullname}`);
     }
@@ -73,7 +81,7 @@ export class PlayersService implements OnModuleInit {
         const token = jwt.sign(
             { id: user.id, fullname: user.fullname, admin: user.admin === true },
             getJwtSecret(),
-            { expiresIn: '4h', algorithm: 'HS256' },
+            { expiresIn: '60d', algorithm: 'HS256' },
         );
         return { token };
     }
