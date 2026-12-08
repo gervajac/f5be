@@ -25,6 +25,11 @@ describe('F5 API (e2e)', () => {
     process.env.JWT_SECRET = 'x'.repeat(48);
     process.env.ADMIN_USER = ADMIN.fullname;
     process.env.ADMIN_PASSWORD = ADMIN.password;
+    // dato heredado: jugador admin con contraseña en texto plano (como en la base vieja)
+    const mongoose = await import('mongoose');
+    const conn = await mongoose.createConnection(process.env.MONGODB_URI).asPromise();
+    await conn.collection('players').insertOne({ fullname: 'ViejoAdmin', password: 'plana-123', admin: true, leagues: [] });
+    await conn.close();
     const { AppModule } = await import('../src/app.module');
     const moduleFixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleFixture.createNestApplication();
@@ -71,6 +76,15 @@ describe('F5 API (e2e)', () => {
     expect(payload.admin).toBe(true);
   });
 
+  it('contraseñas viejas en texto plano se migran a hash y siguen sirviendo', async () => {
+    const mongoose = await import('mongoose');
+    const conn = await mongoose.createConnection(process.env.MONGODB_URI).asPromise();
+    const doc = await conn.collection('players').findOne({ fullname: 'ViejoAdmin' });
+    await conn.close();
+    expect(doc.password.startsWith('scrypt$')).toBe(true);
+    await http().post('/players/login').send({ fullname: 'ViejoAdmin', password: 'plana-123' }).expect(201);
+  });
+
   it('admin crea liga y jugadores; no se puede autoasignar admin', async () => {
     const league = await http().post('/league').set(auth())
       .send({ name: 'FutbolMiercoles', days: 'miercoles', stadium: 'Cancha', hour: '21:00' }).expect(201);
@@ -97,7 +111,7 @@ describe('F5 API (e2e)', () => {
     const dump = JSON.stringify([players.body, leagues.body, one.body]);
     expect(dump).not.toContain('password');
     expect(dump).not.toContain('scrypt$');
-    expect(players.body.count).toBe(11);
+    expect(players.body.count).toBe(12);
   });
 
   it('partido: se crea, queda como próximo, y se carga el resultado una sola vez', async () => {

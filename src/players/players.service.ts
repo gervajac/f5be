@@ -18,8 +18,29 @@ export class PlayersService implements OnModuleInit {
         @InjectModel(League.name) private leagueModel: Model<League>,
     ) {}
 
-    // Crea el admin inicial a partir de ADMIN_USER / ADMIN_PASSWORD si todavía no existe.
     async onModuleInit() {
+        await this.hashLegacyPasswords();
+        await this.seedAdmin();
+    }
+
+    // Migra contraseñas viejas guardadas en texto plano a hash.
+    private async hashLegacyPasswords() {
+        const legacy = await this.playersModel
+            .find({ password: { $type: 'string', $not: /^scrypt\$/ } })
+            .select('+password')
+            .exec();
+        for (const player of legacy) {
+            if (!player.password) continue;
+            player.password = hashPassword(player.password);
+            await player.save();
+        }
+        if (legacy.length > 0) {
+            this.logger.log(`Contraseñas migradas a hash: ${legacy.length}`);
+        }
+    }
+
+    // Crea el admin inicial a partir de ADMIN_USER / ADMIN_PASSWORD si todavía no existe.
+    private async seedAdmin() {
         const fullname = process.env.ADMIN_USER;
         const password = process.env.ADMIN_PASSWORD;
         if (!fullname || !password) return;
